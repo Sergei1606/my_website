@@ -36,9 +36,9 @@ body {
     min-height: 100vh; /* На всю высоту экрана */
     background-color: var(--dark-bg);
     transition: background-image 0.5s ease-in-out; /* Плавное изменение фона */
-    background-size: 30%;
+    background-size: cover;
     background-repeat: no-repeat;
-    background-position: bottom;
+    background-position: center;
 }
 
 /* Контент hero-страницы */
