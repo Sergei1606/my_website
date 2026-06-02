@@ -1,38 +1,15 @@
-﻿version: '3.8'
+version: '3.8'
 
 services:
-  db:
-    image: postgres:15-alpine
-    environment:
-      POSTGRES_DB: images_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-    ports:
-      - "5432:5432"
-    volumes:
-      - db_data:/var/lib/postgresql/data           # ← ЭТО ОСТАВИТЬ
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d images_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
   app:
     build: .
     ports:
       - "8000:8000"
     volumes:
-      - ./images:/app/images
-      - ./logs:/app/logs
-      - ./backups:/app/backups
+      - images:/app/images
+      - logs:/app/logs
     environment:
       - PYTHONUNBUFFERED=1
-      - DATABASE_URL=postgresql://postgres:password@db:5432/images_db
-    depends_on:
-      db:
-        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/"]
@@ -45,12 +22,12 @@ services:
     ports:
       - "8080:80"
     volumes:
-      - ./images:/app/images:ro
+      - images:/app/images:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - app
     restart: unless-stopped
 
-# 🔥 ДОБАВИТЬ ТОЛЬКО ЭТОТ VOLUME:
 volumes:
-  db_data:    # ← ТОЛЬКО ДЛЯ БАЗЫ ДАННЫХ
+  images:
+  logs:

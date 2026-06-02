@@ -124,14 +124,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 🔥 ФУНКЦИЯ УДАЛЕНИЯ ИЗОБРАЖЕНИЯ
-    async function deleteImage(imageId, filename) {
+    async function deleteImage(filename) {
         if (!confirm(`Вы уверены, что хотите удалить изображение "${filename}"?`)) {
             return;
         }
 
         try {
-            console.log('🔄 Удаляем изображение ID:', imageId);
-            const response = await fetch(`/delete/${imageId}`, {
+            console.log('🔄 Удаляем изображение:', filename);
+            const response = await fetch(`/delete/${filename}`, {
                 method: 'DELETE'
             });
 
@@ -303,10 +303,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const deleteButton = e.target.closest('.delete-btn');
             if (deleteButton) {
                 const listItem = e.target.closest('.image-item');
-                const imageId = parseInt(listItem.dataset.id, 10);
                 const filename = listItem.dataset.filename;
 
-                await deleteImage(imageId, filename);
+                await deleteImage(filename);
             }
         });
     }

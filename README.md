@@ -1,12 +1,13 @@
 # 🖼️ Image Hosting Server
 
 
-![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-blue?logo=postgresql)
+![Python](https://img.shields.io/badge/Python-3.12-blue?logo=python)
 ![Docker](https://img.shields.io/badge/Docker-Ready-blue?logo=docker)
 ![Nginx](https://img.shields.io/badge/Nginx-Ready-green?logo=nginx)
 
 **Веб-приложение для хостинга изображений с возможностью загрузки, просмотра и управления файлами.**
+
+Проект реализован в строгом соответствии с учебным заданием, с использованием исключительно стандартной библиотеки Python (плюс Pillow для работы с изображениями) и файловой системы для хранения данных, без применения сторонних СУБД.
 
 ## 🚀 Возможности
 
@@ -14,18 +15,16 @@
 - 🖼️ **Просмотр изображений** в отдельной вкладке браузера
 - 📋 **Список файлов** с информацией о размере, дате загрузки и типе
 - 🗑️ **Удаление изображений** с подтверждением операции
-- 📊 **Автоматическое резервное копирование** базы данных
 - 🎨 **Случайные фоновые изображения** на главной странице
 
-## --- Ограничения
+## ⚠️ Ограничения
 - Максимальный размер файла: 5MB
 - Поддерживаемые форматы: JPG, PNG, GIF
 
 ## 🛠️ Технологии
 
-- **Backend**: Python 3.11, HTTP.server, PostgreSQL
+- **Backend**: Python 3.12, HTTP.server (Стандартная библиотека)
 - **Frontend**: HTML5, CSS3, JavaScript
-- **Database**: PostgreSQL 15
 - **Image Processing**: Pillow (PIL)
 - **Containerization**: Docker, Docker Compose
 - **Web Server**: Nginx
@@ -40,43 +39,38 @@ cd image-hosting-server
 ### 2. Запуск с Docker Compose
 ```bash
 # Сборка и запуск
-docker-compose up --build
+docker compose up --build
 
 # Запуск в фоновом режиме  
-docker-compose up -d
+docker compose up -d
 
 # Остановка
-docker-compose down
+docker compose down
 ```
 
 ### 3. Доступ к приложению
-- **Веб-интерфейс**: http://localhost:8000
-- **База данных**: PostgreSQL на порту 5432
+- **Веб-интерфейс**: `http://localhost:8080` (через Nginx) или `http://localhost:8000` (напрямую к бэкенду)
+- **Доступ к картинкам**: `http://localhost:8080/images/<имя_файла>`
 
 ## 🗂️ Структура проекта
 
-```
+```text
 my_website/
-├── 📁 backups/              # Резервные копии БД
-├── 📁 logs/                 # Логи приложения
+├── 📁 images/               # Сохраняемые загруженные изображения (Docker Volume)
+├── 📁 logs/                 # Логи приложения (Docker Volume)
 │   └── app.log             # Основной лог-файл
 ├── 📁 static/               # Статические файлы фронтенда
 │   ├── index.html          # Главная страница
 │   ├── style.css           # Стили оформления
 │   ├── script.js           # Клиентский JavaScript
 │   └── 📁 images/          # Фоновые изображения
-│       ├── bird.png
-│       ├── cat.png
-│       └── dog1-3.png
 ├── app.py                  # Основной серверный модуль
-├── backup.py               # Скрипт резервного копирования
-├── docker-compose.yml      # Конфигурация Docker
-├── Dockerfile              # Сборка Docker-образа
-├── init.sql               # Инициализация БД
-├── nginx.conf             # Конфигурация Nginx
-├── requirements.txt       # Зависимости Python
-└── wait-for-db.py        # Ожидание готовности БД
+├── docker-compose.yml      # Конфигурация Docker Compose
+├── Dockerfile              # Сборка Docker-образа бэкенда
+├── nginx.conf              # Конфигурация Nginx
+└── requirements.txt        # Зависимости Python
 ```
+
 ## 📝 Руководство пользователя
 ### Загрузка изображений
 1. Откройте главную страницу приложения
@@ -87,51 +81,35 @@ my_website/
 ### Просмотр и управление
 1. Нажмите кнопку "Images" для просмотра всех загруженных файлов
 2. Для каждого файла отображается:
-- Оригинальное имя
-- Ссылка для просмотра
-- Размер файла
-- Дата загрузки
-- Тип файла
+   - Имя файла
+   - Ссылка для просмотра
+   - Размер файла
+   - Дата загрузки
+   - Тип файла
 3. Для удаления файла нажмите кнопку с иконкой корзины
 
 ### Особенности работы
 - Авто-обновление списка после загрузки нового файла
 - Подтверждение при удалении файлов
-- Валидация форматов и размера файлов
-- Уведомления о результатах операций
+- Валидация форматов (по расширению и внутреннему содержимому через Pillow)
+- Логирование действий в `app.log`
 
 ## 🔧 Мониторинг логов
 ```bash
-# Просмотр логов в реальном времени
-docker-compose logs -f app
+# Просмотр логов бэкенда
+docker compose logs -f app
 
-# Только логи базы данных
-docker-compose logs db
+# Просмотр логов Nginx
+docker compose logs -f nginx
 ```
+
 ## 📋 API Endpoints
 - `GET /` - Главная страница с формой загрузки
 - `POST /upload` - Загрузка изображений  
 - `GET /images-list` - HTML страница со списком файлов
-- `GET /images-list-data` - JSON API для фронтенда
-- `DELETE /delete/{id}` - Удаление изображения
-- `GET /images/{filename}` - Получение файла
-
-## 🗃️ База данных
-```sql
-CREATE TABLE images (
-    id SERIAL PRIMARY KEY,
-    filename VARCHAR(255) UNIQUE NOT NULL,
-    original_name VARCHAR(255) NOT NULL,
-    size INTEGER NOT NULL,
-    file_type VARCHAR(10) NOT NULL,
-    upload_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
-### Просмотр загруженных файлов
-```bash
-docker exec -it my_website-app-1 ls -la /app/images
-```
-
+- `GET /images-list-data` - JSON API со списком изображений для фронтенда
+- `DELETE /delete/{filename}` - Удаление изображения по его имени
+- `GET /images/{filename}` - Получение загруженного файла (Nginx)
 
 ## 📝 Лицензия
 

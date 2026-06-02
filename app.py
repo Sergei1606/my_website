@@ -1,4 +1,4 @@
-"""Основной модуль бэкенд-сервера для хостинга изображений с базой данных."""
+"""Основной модуль бэкенд-сервера для хостинга изображений."""
 
 import http.server
 import re
@@ -10,29 +10,14 @@ import time
 from urllib.parse import urlparse, parse_qs
 import io
 from PIL import Image
-import psycopg2
-from psycopg2.extras import RealDictCursor
-from dotenv import load_dotenv
 
-# Загрузка переменных окружения
-load_dotenv()
-
-# Конфигурационные константы из .env
+# Конфигурационные константы
 STATIC_FILES_DIR = 'static'
 UPLOAD_DIR = 'images'
 MAX_FILE_SIZE = int(os.getenv('MAX_FILE_SIZE', 5 * 1024 * 1024))
 ALLOWED_EXTENSIONS = os.getenv('ALLOWED_EXTENSIONS', '.jpg,.jpeg,.png,.gif').split(',')
 LOG_DIR = 'logs'
 ITEMS_PER_PAGE = 10
-
-# Конфигурация БД из .env
-DB_CONFIG = {
-    "dbname": os.getenv('POSTGRES_DB', 'images_db'),
-    "user": os.getenv('POSTGRES_USER', 'postgres'),
-    "password": os.getenv('POSTGRES_PASSWORD', 'password'),
-    "host": os.getenv('DATABASE_HOST', 'db'),
-    "port": os.getenv('DATABASE_PORT', '5432')
-}
 
 # Создание необходимых директорий
 for directory in [UPLOAD_DIR, LOG_DIR]:
@@ -48,129 +33,6 @@ logging.basicConfig(
         logging.StreamHandler()
     ]
 )
-
-
-def require_db_connection(func):
-    """Декоратор для проверки подключения к БД."""
-
-    def wrapper(self, *args, **kwargs):
-        if not db.is_connected():
-            self._send_error_response(503, "Сервис временно недоступен - нет подключения к базе данных")
-            return None
-        return func(self, *args, **kwargs)
-
-    return wrapper
-
-
-class Database:
-    """Класс для работы с базой данных PostgreSQL."""
-
-    def __init__(self):
-        self.connection = None
-        self.max_retries = 10
-        self.retry_delay = 3
-        self.connect()
-
-    def connect(self):
-        """Устанавливает соединение с базой данных."""
-        logging.info("Попытка подключения к базе данных...")
-        for attempt in range(self.max_retries):
-            try:
-                self.connection = psycopg2.connect(**DB_CONFIG, connect_timeout=10)
-                with self.connection.cursor() as cursor:
-                    cursor.execute("SELECT 1")
-                logging.info("Успешное подключение к базе данных")
-                return
-            except Exception as e:
-                logging.warning(f"Попытка {attempt + 1}/{self.max_retries}: Ошибка подключения: {e}")
-                if attempt < self.max_retries - 1:
-                    time.sleep(self.retry_delay)
-                else:
-                    logging.error("Не удалось подключиться к базе данных после всех попыток")
-                    self.connection = None
-
-    def is_connected(self):
-        """Проверяет, активно ли соединение с базой данных."""
-        try:
-            if self.connection and not self.connection.closed:
-                with self.connection.cursor() as cursor:
-                    cursor.execute("SELECT 1")
-                return True
-        except Exception:
-            self.connection = None
-        return False
-
-    def ensure_connection(self):
-        """Гарантирует, что соединение с БД установлено."""
-        if not self.is_connected():
-            self.connect()
-        return self.is_connected()
-
-    def execute_query(self, query, params=None, fetch=False):
-        """Выполняет SQL запрос к базе данных."""
-        if not self.ensure_connection():
-            logging.error("Нет подключения к базе данных")
-            return None
-
-        try:
-            with self.connection.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute(query, params)
-                if fetch:
-                    return cursor.fetchall()
-                self.connection.commit()
-                return True
-        except psycopg2.OperationalError as e:
-            logging.error(f"Ошибка подключения к БД: {e}")
-            self.connection = None
-            return None
-        except Exception as e:
-            logging.error(f"Ошибка выполнения запроса: {e}")
-            if self.connection:
-                self.connection.rollback()
-            return None
-
-    def save_image_metadata(self, filename, original_name, size, file_type):
-        """Сохраняет метаданные изображения в базу данных."""
-        query = "INSERT INTO images (filename, original_name, size, file_type) VALUES (%s, %s, %s, %s)"
-        return self.execute_query(query, (filename, original_name, size, file_type))
-
-    def get_images(self, page=1, per_page=ITEMS_PER_PAGE):
-        """Получает список изображений с пагинацией."""
-        offset = (page - 1) * per_page
-        query = "SELECT * FROM images ORDER BY upload_time DESC LIMIT %s OFFSET %s"
-        result = self.execute_query(query, (per_page, offset), fetch=True)
-        return result if result else []
-
-    def get_total_images_count(self):
-        """Возвращает общее количество изображений в базе."""
-        query = "SELECT COUNT(*) as count FROM images"
-        result = self.execute_query(query, fetch=True)
-        return result[0]['count'] if result else 0
-
-    def get_image(self, **filters):
-        """Получает информацию об изображении по указанным фильтрам."""
-        if not filters:
-            return None
-
-        conditions = []
-        params = []
-        for field, value in filters.items():
-            conditions.append(f"{field} = %s")
-            params.append(value)
-
-        query = f"SELECT * FROM images WHERE {' AND '.join(conditions)} LIMIT 1"
-        result = self.execute_query(query, params, fetch=True)
-        return result[0] if result else None
-
-    def delete_image(self, image_id):
-        """Удаляет изображение из базы данных по ID."""
-        query = "DELETE FROM images WHERE id = %s"
-        return self.execute_query(query, (image_id,))
-
-
-# Глобальный объект для работы с базой данных
-db = Database()
-
 
 class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
     """Обработчик HTTP-запросов для сервера хостинга изображений."""
@@ -232,22 +94,39 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"404 Not Found")
             logging.warning(f"Файл не найден: {self.path}")
 
-    @require_db_connection
+    def _get_all_images(self):
+        """Читает директорию изображений и возвращает список метаданных."""
+        images_data = []
+        try:
+            for filename in os.listdir(UPLOAD_DIR):
+                if filename.startswith('.'):
+                    continue
+                file_path = os.path.join(UPLOAD_DIR, filename)
+                if os.path.isfile(file_path):
+                    stat = os.stat(file_path)
+                    ext = os.path.splitext(filename)[1].lower()
+                    file_type = 'jpeg' if ext in ['.jpg', '.jpeg'] else ext[1:]
+                    
+                    images_data.append({
+                        'id': filename,
+                        'filename': filename,
+                        'original_name': filename,  # В файловой системе мы не храним оригинальное имя
+                        'size': stat.st_size,
+                        'upload_time': time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(stat.st_mtime)),
+                        'upload_timestamp': stat.st_mtime,
+                        'file_type': file_type
+                    })
+            
+            # Сортировка от новых к старым
+            images_data.sort(key=lambda x: x['upload_timestamp'], reverse=True)
+        except Exception as e:
+            logging.error(f"Ошибка при чтении директории изображений: {e}")
+        return images_data
+
     def _serve_images_list_data(self):
         """Возвращает JSON с данными изображений для фронтенда."""
         try:
-            images = db.get_images(1, 1000)
-            images_data = []
-            for img in images:
-                images_data.append({
-                    'id': img['id'],
-                    'filename': img['filename'],
-                    'original_name': img['original_name'],
-                    'size': img['size'],
-                    'upload_time': img['upload_time'].isoformat(),
-                    'file_type': img['file_type']
-                })
-
+            images_data = self._get_all_images()
             self._set_headers(200, 'application/json')
             self.wfile.write(json.dumps(images_data).encode('utf-8'))
             logging.info(f"Отправлены данные {len(images_data)} изображений для фронтенда")
@@ -255,7 +134,6 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
             logging.error(f"Ошибка при получении данных для фронтенда: {e}")
             self._send_error_response(500, f"Ошибка при получении данных: {e}")
 
-    @require_db_connection
     def _serve_images_list(self, query_string):
         """Отображает страницу со списком изображений."""
         try:
@@ -264,9 +142,13 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
             if page < 1:
                 page = 1
 
-            images = db.get_images(page)
-            total_count = db.get_total_images_count()
+            all_images = self._get_all_images()
+            total_count = len(all_images)
             total_pages = max(1, (total_count + ITEMS_PER_PAGE - 1) // ITEMS_PER_PAGE)
+            
+            start_idx = (page - 1) * ITEMS_PER_PAGE
+            end_idx = start_idx + ITEMS_PER_PAGE
+            images = all_images[start_idx:end_idx]
 
             html = self._generate_images_list_html(images, page, total_pages)
             self._set_headers(200, 'text/html')
@@ -283,7 +165,8 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
         if images:
             for img in images:
                 size_kb = img['size'] / 1024
-                upload_time = img['upload_time'].strftime('%Y-%m-%d %H:%M:%S')
+                # Преобразуем формат времени для HTML
+                upload_time = img['upload_time'].replace('T', ' ')
                 table_rows += f"""
                 <tr>
                     <td><a href="/images/{img['filename']}" class="file-link" target="_blank">{img['filename']}</a></td>
@@ -291,7 +174,7 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
                     <td>{size_kb:.1f}</td>
                     <td>{upload_time}</td>
                     <td>{img['file_type']}</td>
-                    <td><button class="delete-btn" onclick="deleteImage({img['id']})">Удалить</button></td>
+                    <td><button class="delete-btn" onclick="deleteImage('{img['filename']}')">Удалить</button></td>
                 </tr>
                 """
         else:
@@ -334,9 +217,9 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
                 {pagination}
             </div>
             <script>
-                function deleteImage(imageId) {{
+                function deleteImage(filename) {{
                     if (confirm('Вы уверены, что хотите удалить это изображение?')) {{
-                        fetch('/delete/' + imageId, {{ method: 'DELETE' }})
+                        fetch('/delete/' + filename, {{ method: 'DELETE' }})
                             .then(response => response.json())
                             .then(data => {{
                                 if (data.status === 'success') {{
@@ -411,24 +294,16 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
         """Обрабатывает DELETE запросы для удаления изображений."""
         parsed_path = urlparse(self.path)
         if parsed_path.path.startswith('/delete/'):
-            image_id = parsed_path.path.split('/')[-1]
-            self._handle_file_delete(image_id)
+            filename = parsed_path.path.split('/')[-1]
+            self._handle_file_delete(filename)
         else:
             self._set_headers(404, 'text/plain')
             self.wfile.write(b"404 Not Found")
             logging.warning(f"Неизвестный DELETE запрос: {self.path}")
 
-    @require_db_connection
-    def _handle_file_delete(self, image_id):
-        """Удаляет файл из файловой системы и базы данных."""
+    def _handle_file_delete(self, filename):
+        """Удаляет файл из файловой системы."""
         try:
-            image_info = db.get_image(id=image_id)
-            if not image_info:
-                self._send_error_response(404, "Изображение не найдено в базе данных")
-                logging.warning(f"Изображение с ID {image_id} не найдено в базе данных")
-                return
-
-            filename = image_info['filename']
             full_path = os.path.join(UPLOAD_DIR, filename)
             full_path = os.path.abspath(full_path)
             upload_dir = os.path.abspath(UPLOAD_DIR)
@@ -441,20 +316,15 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
             if os.path.exists(full_path) and os.path.isfile(full_path):
                 os.remove(full_path)
                 logging.info(f"Файл удален с диска: {filename}")
-            else:
-                logging.warning(f"Файл не найден на диске: {filename}")
-
-            if db.delete_image(image_id):
                 self._set_headers(200, 'application/json')
                 response = {"status": "success", "message": "Файл успешно удален"}
                 self.wfile.write(json.dumps(response).encode('utf-8'))
-                logging.info(f"Запись удалена из базы данных: ID {image_id}, файл {filename}")
             else:
-                self._send_error_response(500, "Ошибка при удалении из базы данных")
-                logging.error(f"Ошибка при удалении записи из базы данных: ID {image_id}")
+                self._send_error_response(404, "Файл не найден на диске")
+                logging.warning(f"Файл не найден на диске: {filename}")
         except Exception as e:
             self._send_error_response(500, "Ошибка при удалении файла")
-            logging.error(f"Ошибка при удалении файла ID {image_id}: {e}")
+            logging.error(f"Ошибка при удалении файла {filename}: {e}")
 
     def _handle_file_upload(self):
         """Обрабатывает загрузку файлов."""
@@ -557,23 +427,18 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
             with open(target_path, 'wb') as f:
                 f.write(file_data)
 
-            file_type = image.format.lower() if image.format else file_extension[1:]
-            if db.save_image_metadata(unique_filename, filename, file_size, file_type):
-                file_url = f"/images/{unique_filename}"
-                logging.info(f"Изображение '{filename}' сохранено как '{unique_filename}'")
-                self._send_success_response({
-                    "status": "success",
-                    "message": "Файл успешно загружен.",
-                    "filename": unique_filename,
-                    "url": file_url,
-                    "original_name": filename
-                })
-            else:
-                if os.path.exists(target_path):
-                    os.remove(target_path)
-                self._send_error_response(500, "Ошибка при сохранении метаданных в базу данных")
-                logging.error(f"Ошибка сохранения метаданных для файла '{filename}'")
+            file_url = f"/images/{unique_filename}"
+            logging.info(f"Успех: изображение {filename} загружено как {unique_filename}.")
+            self._send_success_response({
+                "status": "success",
+                "message": "Файл успешно загружен.",
+                "filename": unique_filename,
+                "url": file_url,
+                "original_name": filename
+            })
         except Exception as e:
+            if os.path.exists(target_path):
+                os.remove(target_path)
             self._send_error_response(500, "Ошибка при сохранении файла")
             logging.error(f"Ошибка сохранения файла '{filename}': {e}")
 
@@ -591,9 +456,6 @@ class ImageHostingHandler(http.server.BaseHTTPRequestHandler):
 
 def run_server(port=8000):
     """Запускает HTTP сервер."""
-    logging.info("Ожидание инициализации базы данных...")
-    time.sleep(5)
-
     server_address = ('', port)
     httpd = http.server.HTTPServer(server_address, ImageHostingHandler)
 
@@ -602,18 +464,11 @@ def run_server(port=8000):
     logging.info(f"Директория логов: {os.path.abspath(LOG_DIR)}")
     logging.info(f"Статическая директория: {os.path.abspath(STATIC_FILES_DIR)}")
 
-    if db.is_connected():
-        logging.info("Подключение к базе данных активно")
-    else:
-        logging.warning("Подключение к базе данных отсутствует")
-
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         logging.info("Получен сигнал прерывания")
     finally:
-        if db.connection:
-            db.connection.close()
         httpd.server_close()
         logging.info("Сервер остановлен")
 
